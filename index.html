@@ -274,6 +274,15 @@ ol.histo { list-style: none; padding: 0; margin: 0; display: flex; flex-directio
 .factlist { display: flex; flex-direction: column; gap: 8px } .frow { display: flex; gap: 12px; align-items: flex-start; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; cursor: pointer }
 .frow input { width: 20px; height: 20px; margin-top: 3px; flex: none } .frow .fcol { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 } .frow .l1 { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; flex-wrap: wrap }
 button[disabled] { opacity: .5; cursor: not-allowed }
+
+/* Lot 5 */
+.docs { display: flex; flex-direction: column; gap: 8px; border-top: 1px dashed var(--line); padding-top: 10px }
+ul.doclist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px } ul.doclist li { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; background: var(--bg); border-radius: 8px; padding: 6px 10px }
+.docnom { min-width: 0; overflow-wrap: anywhere }
+.dropzone { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; padding: 22px 14px; border: 2px dashed var(--accent); border-radius: 12px; background: var(--accent-soft); color: var(--accent); cursor: pointer }
+.dropzone span { color: var(--muted); font-size: 14px } .dropzone.survol { background: var(--surface) } .dropzone input { position: absolute; inset: 0; opacity: 0; cursor: pointer }
+.r-page { margin-top: 14px; text-align: center } .r-page img { background: #FFFFFF }
+#chgTrame .sous { margin-top: 8px }
 </style>
 </head><body>
 <header class="top">
@@ -543,6 +552,18 @@ const TRAMES = [
       { id: 'obs', titre: 'Observations', champs: [ { id: 'observations', label: 'Constats, remarques', type: 'textarea' } ] },
       { id: 'docs', titre: 'Autres photos et documents', champs: [ { id: 'ph_docs', label: 'Photos complémentaires ou photos de documents', type: 'photos' } ] },
     ] },
+  { id: 'admin', court: 'Administratif · signatures', titre: 'Documents signés', sous: 'Mission administrative — signature de documents', docs: true, sansSignature: true,
+    sections: [
+      { id: 'gen', titre: 'Informations générales', champs: [
+        { id: 'client', label: 'Nom / Prénom du client', type: 'text', req: true },
+        { id: 'adresse', label: 'Adresse', type: 'text', req: true },
+        { id: 'tel', label: 'Téléphone', type: 'text' },
+        { id: 'date', label: 'Date de passage', type: 'date', req: true },
+        { id: 'donneur', label: "Entreprise donneuse d'ordre", type: 'text', admin: true } ] },
+      { id: 'signes', titre: 'Documents signés', champs: [
+        { id: 'ph_signes', label: 'Photos des documents signés (une photo par page, bien à plat et lisible)', type: 'photos', min: 1, hd: true } ] },
+      { id: 'obs', titre: 'Remarques', champs: [ { id: 'observations', label: 'Remarques (document manquant, refus de signer…)', type: 'textarea' } ] },
+    ] },
   { id: 'pac-apres', court: 'PAC + ECS · après travaux', titre: 'Rapport de visite technique', sous: 'Contrôle après travaux — PAC Air/Eau et eau chaude sanitaire',
     sections: [
       { id: 'gen', titre: 'Informations générales', champs: [...C_GEN] },
@@ -609,7 +630,7 @@ function validate() {
       total++; if (String(v[ch.id] ?? '').trim()) done++; else out.push([sec.titre, `${ch.label} : non renseigné`]);
     }
   }
-  total++; if (P('sig-presta').length && String(v.sig_presta_nom || '').trim()) done++; else out.push(['Signatures', 'Signature et nom du prestataire']);
+  if (!t.sansSignature) { total++; if (P('sig-presta').length && String(v.sig_presta_nom || '').trim()) done++; else out.push(['Signatures', 'Signature et nom du prestataire']); }
   return { out, total, done };
 }
 
@@ -707,7 +728,7 @@ function renderSaisie() {
     }
     h += `</div></section>`;
   }
-  h += signaturesHTML();
+  if (!t.sansSignature) h += signaturesHTML();
   document.getElementById('main').innerHTML = h;
   initSignatures();
   refresh();
@@ -782,6 +803,7 @@ function photosBlock(slot, caption, fallbackCount) {
 }
 const nl = s => esc(s).replace(/\n/g, '<br>');
 function rapportHTML() {
+  if (T().docs) return rapportDocsHTML();
   const t = T(), st = S(), v = st.values, c = compute(), val = validate();
   let n = 0, body = '';
   for (const sec of t.sections) {
@@ -843,22 +865,22 @@ function rapportHTML() {
     <div class="r-foot">${esc(ENTREPRISE.nom)} – ${esc(ENTREPRISE.baseline)} | ${esc(ENTREPRISE.controleur)}</div>`;
 }
 
-function compress(file) {
+function compress(file, hd) {
   return new Promise((res, rej) => {
     const url = URL.createObjectURL(file), img = new Image();
     img.onload = () => {
-      const max = 1600, k = Math.min(1, max / Math.max(img.width, img.height));
+      const max = hd ? 2000 : 1600, k = Math.min(1, max / Math.max(img.width, img.height));
       const cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
       cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
       URL.revokeObjectURL(url);
-      const src = cv.toDataURL('image/jpeg', 0.72);
+      const src = cv.toDataURL('image/jpeg', hd ? 0.82 : 0.72);
       res({ src, kb: Math.round(src.length * 0.75 / 1024), w: cv.width, h: cv.height });
     };
     img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('image illisible')); };
     img.src = url;
   });
 }
-const PDF_CSS = "*{-webkit-print-color-adjust:exact;print-color-adjust:exact}@page{size:A4;margin:12mm 11mm}body{font-family:Arial,Helvetica,sans-serif;font-size:10pt;color:#1E2624;margin:0}table{border-collapse:collapse;width:100%}.r-head{border-bottom:2px solid #06796B;margin-bottom:8px}.r-head td{vertical-align:top;padding-bottom:10px}.rt{text-align:right;line-height:1.6}.t{color:#06796B;font-size:14pt}.s{color:#6B7775}.r-sec{margin-top:10px}.hb{background-color:#06796B;color:#FFFFFF;font-weight:bold;padding:5px 8px;text-transform:uppercase;font-size:9.5pt}.r-tab td,.r-tab th{padding:4px 7px;border-bottom:1px solid #DCE5E2;text-align:left;vertical-align:top;font-size:9.5pt}.r-tab th{background-color:#F2F7F5;border-bottom:2px solid #06796B;font-size:8pt}.r-tab td.n,.r-tab th.n{text-align:right}tr.hl td{background-color:#DFF0EC;color:#06796B;font-weight:bold}.calcmark{color:#06796B;font-size:7pt;font-weight:bold}.r-note{color:#6B7775;font-size:8pt}.r-cap{color:#06796B;font-weight:bold;padding:8px 6px 2px}.r-photos td{width:50%;text-align:center;vertical-align:top;padding:4px}.cap{color:#6B7775;font-style:italic;font-size:8pt}.r-box{border:1px solid #06796B;background-color:#EAF5F2;padding:6px 10px;margin-top:6px}.r-box.warnb{border:1px solid #C46A12;background-color:#FDF1E4}.big td{color:#06796B;font-weight:bold;font-size:10.5pt;padding:2px 0}.big td.bn{text-align:right}.warnb .big td{color:#9A4E06}.warn{color:#9A4E06;font-size:8pt;font-weight:bold}.r-disclaimer{border:1px solid #B42318;background-color:#FCECEA;color:#7A1A12;padding:6px 10px;font-weight:bold;font-size:9pt}.r-text{padding:6px 7px}.r-sign td{height:60px;vertical-align:top;border-bottom:1px solid #DCE5E2;width:50%;padding:6px}.r-sign-ok td{height:auto;border-bottom:0}.r-foot{border-top:1px solid #DCE5E2;margin-top:14px;padding-top:6px;text-align:center;color:#6B7775;font-size:8pt}";
+const PDF_CSS = "*{-webkit-print-color-adjust:exact;print-color-adjust:exact}@page{size:A4;margin:12mm 11mm}body{font-family:Arial,Helvetica,sans-serif;font-size:10pt;color:#1E2624;margin:0}table{border-collapse:collapse;width:100%}.r-head{border-bottom:2px solid #06796B;margin-bottom:8px}.r-head td{vertical-align:top;padding-bottom:10px}.rt{text-align:right;line-height:1.6}.t{color:#06796B;font-size:14pt}.s{color:#6B7775}.r-sec{margin-top:10px}.hb{background-color:#06796B;color:#FFFFFF;font-weight:bold;padding:5px 8px;text-transform:uppercase;font-size:9.5pt}.r-tab td,.r-tab th{padding:4px 7px;border-bottom:1px solid #DCE5E2;text-align:left;vertical-align:top;font-size:9.5pt}.r-tab th{background-color:#F2F7F5;border-bottom:2px solid #06796B;font-size:8pt}.r-tab td.n,.r-tab th.n{text-align:right}tr.hl td{background-color:#DFF0EC;color:#06796B;font-weight:bold}.calcmark{color:#06796B;font-size:7pt;font-weight:bold}.r-note{color:#6B7775;font-size:8pt}.r-cap{color:#06796B;font-weight:bold;padding:8px 6px 2px}.r-photos td{width:50%;text-align:center;vertical-align:top;padding:4px}.cap{color:#6B7775;font-style:italic;font-size:8pt}.r-box{border:1px solid #06796B;background-color:#EAF5F2;padding:6px 10px;margin-top:6px}.r-box.warnb{border:1px solid #C46A12;background-color:#FDF1E4}.big td{color:#06796B;font-weight:bold;font-size:10.5pt;padding:2px 0}.big td.bn{text-align:right}.warnb .big td{color:#9A4E06}.warn{color:#9A4E06;font-size:8pt;font-weight:bold}.r-disclaimer{border:1px solid #B42318;background-color:#FCECEA;color:#7A1A12;padding:6px 10px;font-weight:bold;font-size:9pt}.r-text{padding:6px 7px}.r-sign td{height:60px;vertical-align:top;border-bottom:1px solid #DCE5E2;width:50%;padding:6px}.r-sign-ok td{height:auto;border-bottom:0}.r-foot{border-top:1px solid #DCE5E2;margin-top:14px;padding-top:6px;text-align:center;color:#6B7775;font-size:8pt}.r-page{page-break-before:always;text-align:center}";
 /* ---------- Connexion au serveur (Google Apps Script) ---------- */
 let CLE = '', JETON = '', PRESTA = false, CLIENT = false, JETONC = '';
 try { CLE = localStorage.getItem('vt-cle') || ''; } catch (e) {}
@@ -1119,7 +1141,7 @@ async function sauverChantier(btn) {
 
 /* ---------- Base de prestataires & recrutement (Lot 3) ---------- */
 const COMPETENCES = [['ite', 'VT ITE / métré façade'], ['pac', 'VT PAC'], ['admin', 'Administratif (signatures)']];
-const COMP_TRAME = { 'ite-avant': 'ite', 'ite-ctrl': 'ite', 'pac-avant': 'pac', 'pac-apres': 'pac' };
+const COMP_TRAME = { 'ite-avant': 'ite', 'ite-ctrl': 'ite', 'pac-avant': 'pac', 'pac-apres': 'pac', 'admin': 'admin' };
 const STATUTS_P = ['Nouveau', 'À tester', 'Validé', 'Régulier', 'Très fiable', 'Indisponible', 'À éviter', 'Réserve'];
 const HORS = ['À éviter', 'Indisponible', 'Réserve'];
 const COUL_P = { 'Très fiable': '#14652F', 'Régulier': '#06796B', 'Validé': '#2E9E6A', 'À tester': '#2F62B5', 'Nouveau': '#6B93E8', 'Indisponible': '#C46A12', 'À éviter': '#B42318', 'Réserve': '#8A9693', '': '#5A6B66' };
@@ -1682,7 +1704,7 @@ function factCopier() {
 function factCsv() {
   const csv = '﻿' + [ENTETES_F, ...lignesFact()].map(l => l.map(x => '"' + String(x).replace(/"/g, '""') + '"').join(';')).join('\r\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-  a.download = `Visites GESTRAC ${factF.donneur || 'tous clients'} ${today()}.csv`.replace(/[\\/:*?"<>|]/g, '-'); document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  a.download = `Visites GESTRAC ${factF.donneur || 'tous clients'} ${today()}.csv`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w .()-]+/g, '-'); document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 async function factMarquer(btn) {
   const ids = [...factSel], oui = btn.dataset.v === '1'; if (!ids.length) return;
@@ -1692,8 +1714,142 @@ async function factMarquer(btn) {
 }
 Object.assign(ACTIONS_RECRUT, { factCopier, factCsv, factMarquer });
 
+/* ---------- Lot 5 : documents à signer (missions administratives) ---------- */
+let DOCS_L = [], dcFichiers = [], zipP = null;
+const tailleTxt = ko => ko >= 1024 ? fmt(ko / 1024, 1) + ' Mo' : ko + ' Ko';
+function lireDataURL(file) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error('fichier illisible')); r.readAsDataURL(file); }); }
+function estPdf(f) { return f && (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)); }
+function dataVersBlob(data) { const [t, b64] = data.split(','), bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Blob([u], { type: (t.match(/data:([^;]+)/) || [])[1] || 'application/octet-stream' }); }
+const nomSur = n => String(n).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w .()-]+/g, '-').replace(/\s+/g, ' ').trim();
+function telecharger(nom, blob) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nomSur(nom); document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); }
+function docsPanelHTML() {
+  return `<div class="docs" id="docsBox"><b>Documents à faire signer</b>${PRESTA ? '<span class="admin-note">Télécharge-les et imprime-les avant le rendez-vous. Sur place, fais-les signer puis prends chaque page signée en photo plus bas.</span>' : ''}
+    <div id="docsList"><span class="admin-note">Chargement…</span></div>
+    ${PRESTA ? '' : '<label class="addphoto">＋ Ajouter des PDF<input type="file" accept="application/pdf,.pdf" multiple data-docs="1"></label>'}<div id="docsOut"></div></div>`;
+}
+async function chargerDocs() {
+  const box = $('docsList'); if (!box || !V) return;
+  try {
+    DOCS_L = await call('documents', { id: V.id });
+    if (!$('docsList')) return;
+    $('docsList').innerHTML = DOCS_L.length ? `${PRESTA && DOCS_L.length > 1 ? `<button class="primary" data-act="docsTout">⬇ Tout télécharger (${DOCS_L.length} documents)</button>` : ''}
+      <ul class="doclist">${DOCS_L.map(d => `<li><span class="docnom">📄 ${esc(d.nom)} <span class="admin-note">${tailleTxt(d.ko)}</span></span><span class="btnrow"><button class="ghost" data-act="docOuvrir" data-f="${esc(d.fileId)}">${PRESTA ? 'Télécharger' : 'Ouvrir'}</button>${PRESTA ? '' : `<button class="linkbtn" data-act="docSuppr" data-f="${esc(d.fileId)}">Retirer</button>`}</span></li>`).join('')}</ul>`
+      : `<span class="admin-note">${PRESTA ? 'Aucun document pour l\'instant : GESTRAC te les transmettra ici.' : 'Aucun document. Ajoute les PDF à faire signer : le prestataire les retrouvera dans son lien.'}</span>`;
+  } catch (e) { if ($('docsList')) $('docsList').innerHTML = `<div class="warnline">Documents indisponibles : ${esc(e.message)}</div>`; }
+}
+async function ouvrirDoc(fileId, b) {
+  if (b) b.disabled = true;
+  try { const r = await call('lireDocument', { id: V.id, fileId }); telecharger(r.nom, dataVersBlob(r.data)); }
+  catch (e) { message('docsOut', false, 'Téléchargement impossible', esc(e.message)); }
+  if (b) b.disabled = false;
+}
+function chargerZip() {
+  if (window.JSZip) return Promise.resolve();
+  if (!zipP) zipP = new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'; s.onload = () => res(); s.onerror = () => { zipP = null; rej(new Error('zip indisponible')); }; document.head.appendChild(s); });
+  return zipP;
+}
+async function toutTelecharger(b) {
+  b.disabled = true;
+  const nomZip = nomSur(`Documents a signer - ${S().values.client || 'client'}.zip`);
+  try {
+    await chargerZip();
+    const zip = new JSZip();
+    for (let i = 0; i < DOCS_L.length; i++) {
+      message('docsOut', true, `Téléchargement ${i + 1}/${DOCS_L.length}…`, esc(DOCS_L[i].nom));
+      const r = await call('lireDocument', { id: V.id, fileId: DOCS_L[i].fileId });
+      zip.file(r.nom, r.data.split(',')[1], { base64: true });
+    }
+    telecharger(nomZip, await zip.generateAsync({ type: 'blob' }));
+    message('docsOut', true, 'Documents téléchargés', `Un seul fichier « ${esc(nomZip)} » contenant les ${DOCS_L.length} PDF. Ouvre-le, puis imprime les documents.`);
+  } catch (e) {
+    // Plan B : un par un
+    message('docsOut', true, 'Téléchargement un par un…', '');
+    for (const d of DOCS_L) await ouvrirDoc(d.fileId);
+    message('docsOut', true, 'Documents téléchargés', 'Chaque PDF a été téléchargé séparément.');
+  }
+  b.disabled = false;
+}
+async function envoyerDocs(fichiers, envoi, outId) {
+  const ok = [], ko = [];
+  for (let i = 0; i < fichiers.length; i++) {
+    const f = fichiers[i];
+    if (!estPdf(f)) { ko.push(f.name + ' (pas un PDF)'); continue; }
+    if (f.size > 15 * 1024 * 1024) { ko.push(f.name + ' (plus de 15 Mo)'); continue; }
+    message(outId, true, `Envoi des documents ${i + 1}/${fichiers.length}…`, esc(f.name));
+    try { await envoi(f.name, await lireDataURL(f)); ok.push(f.name); } catch (e) { ko.push(f.name + ' (' + e.message + ')'); }
+  }
+  return { ok, ko };
+}
+document.addEventListener('change', async e => {
+  const el = e.target;
+  if (el.dataset && el.dataset.docs && V) {
+    const fichiers = [...el.files]; el.value = '';
+    const r = await envoyerDocs(fichiers, (nom, data) => api('ajouterDocument', { id: V.id, nom, data }), 'docsOut');
+    message('docsOut', !r.ko.length, `${r.ok.length} document${r.ok.length > 1 ? 's' : ''} ajouté${r.ok.length > 1 ? 's' : ''}`, r.ko.length ? 'Non ajoutés : ' + esc(r.ko.join(', ')) : '');
+    chargerDocs();
+  }
+  if (el.dataset && el.dataset.dcdocs) { ajouterDcFichiers([...el.files]); el.value = ''; }
+  if (el.name === 'dc_trame' && $('dc_docs_f')) $('dc_docs_f').hidden = el.value !== 'admin';
+});
+function ajouterDcFichiers(l) {
+  l.forEach(f => { if (estPdf(f) && !dcFichiers.some(x => x.name === f.name && x.size === f.size)) dcFichiers.push(f); });
+  const ko = l.filter(f => !estPdf(f));
+  dessinerDcFichiers(ko.length ? `Ignoré (pas un PDF) : ${ko.map(f => f.name).join(', ')}` : '');
+}
+function dessinerDcFichiers(info) {
+  const ul = $('dc_docs_l'); if (!ul) return;
+  ul.innerHTML = dcFichiers.map((f, i) => `<li><span class="docnom">📄 ${esc(f.name)} <span class="admin-note">${tailleTxt(Math.max(1, Math.round(f.size / 1024)))}</span></span><button class="linkbtn" data-act2="dcRetirer" data-i="${i}">Retirer</button></li>`).join('') + (info ? `<li class="warnline">${esc(info)}</li>` : '');
+}
+function brancherDepot() {
+  const z = $('dc_drop'); if (!z) return;
+  z.addEventListener('dragover', e => { e.preventDefault(); z.classList.add('survol'); });
+  z.addEventListener('dragleave', () => z.classList.remove('survol'));
+  z.addEventListener('drop', e => { e.preventDefault(); z.classList.remove('survol'); ajouterDcFichiers([...e.dataTransfer.files]); });
+}
+Object.assign(ACTIONS_RECRUT, { dcRetirer: b => { dcFichiers.splice(+b.dataset.i, 1); dessinerDcFichiers(); } });
+
+/* Rapport d'une mission administrative : informations + une page par document signé */
+function rapportDocsHTML() {
+  const t = T(), v = S().values, list = P('ph_signes').filter(p => !PDF || p.fileId);
+  const info = [['Client', v.client], ['Adresse', v.adresse], ['Téléphone', v.tel], ['Date de passage', dateFr(v.date)], ['Prestataire', (V.mission || {}).prestataire]].filter(x => String(x[1] || '').trim());
+  const img = p => {
+    if (!PDF) return `<img ${p.fileId ? `data-fid="${p.fileId}"` : ''} src="${p.src || ''}" alt="Document signé" style="max-width:100%;max-height:900px">`;
+    let w = 680, h = 900; if (p.w && p.h) { const k = Math.min(680 / p.w, 900 / p.h); w = Math.round(p.w * k); h = Math.round(p.h * k); }
+    return `<img src="vt-photo:${p.fileId}" width="${w}" height="${h}" alt="">`;
+  };
+  return `<table class="r-head"><tr><td><img src="${LOGO}" width="170" alt="GESTRAC"></td><td class="rt"><b class="t">DOCUMENTS SIGNÉS</b><br><span class="s">${esc(t.sous)}</span><br>Date de passage : <b>${dateFr(v.date)}</b>${v.donneur ? `<br>Pour le compte de : <b>${esc(v.donneur)}</b>` : ''}</td></tr></table>
+    <div class="r-sec"><div class="hb">I. Informations</div><table class="r-tab"><tbody>${info.map(([k, x]) => `<tr><td>${k}</td><td>${esc(x)}</td></tr>`).join('')}</tbody></table>
+      ${String(v.observations || '').trim() ? `<div class="r-cap">Remarques</div><div class="r-text">${nl(v.observations)}</div>` : ''}
+      <div class="r-note" style="padding:6px 7px">${list.length} page${list.length > 1 ? 's' : ''} de documents signés ${list.length > 1 ? 'jointes' : 'jointe'} ci-après.</div></div>
+    ${list.map((p, i) => `<div class="r-page"><div class="r-cap">Document signé — page ${i + 1}/${list.length}</div>${img(p)}</div>`).join('')}
+    <div class="r-foot">${esc(ENTREPRISE.nom)} – ${esc(ENTREPRISE.baseline)} | ${esc(ENTREPRISE.controleur)}</div>`;
+}
+
+/* Changer le type de visite (GESTRAC uniquement) */
+function changerTrameHTML(m) {
+  if (VERROU.includes(V.statut)) return '';
+  return `<details id="chgTrame"><summary class="linkbtn">Changer le type de visite</summary><div class="sous">
+    <span class="admin-note">Même mission, même lien : le prestataire tombera directement sur le nouveau type de visite. La date prévue et les informations déjà saisies sont conservées.</span>
+    <div class="field"><label for="ct_trame">Nouveau type de visite</label><select class="inp" id="ct_trame">${optionsHTML(TRAMES.filter(t => t.id !== V.trame).map(t => [t.id, t.court]), '')}</select></div>
+    ${m.prestataire_id ? '<label class="chip"><input type="checkbox" id="ct_prev"><span>Prévenir le prestataire par e-mail</span></label>' : ''}
+    <div><button class="primary" data-act="changerTrame">Changer le type de visite</button></div></div></details>`;
+}
+async function changerTrame(b) {
+  const trame = $('ct_trame').value, prevenir = !!($('ct_prev') && $('ct_prev').checked), avant = T().court;
+  b.disabled = true;
+  try {
+    await flush();
+    const r = await api('changerTrame', { id: V.id, trame, prevenir });
+    V.trame = trame; const t = T();
+    if (t.ite && !S().facades.length) { S().facades.push(fac('Façade 1', 'inclus', null, null)); save(); }
+    liste = null; renderNav(); renderSaisie(); window.scrollTo(0, 0);
+    message('missionOut', true, 'Type de visite changé', `${esc(avant)} → <b>${esc(t.court)}</b>. ${r.email ? 'Le prestataire a été prévenu par e-mail (' + esc(r.email) + ').' : r.sansEmail ? 'Le prestataire n\'a pas d\'e-mail : il verra la nouvelle trame en ouvrant son lien.' : 'Aucun e-mail envoyé : le prestataire verra la nouvelle trame en ouvrant son lien.'}`);
+  } catch (e) { b.disabled = false; message('missionOut', false, 'Changement impossible', esc(e.message)); }
+}
+
 /* ---------- Mission : panneau en tête de la saisie ---------- */
 function missionPanel() {
+  if (PRESTA && T().docs) setTimeout(chargerDocs, 0);
   if (PRESTA) {
     const m = V.mission || {};
     const dv = S().values;
@@ -1703,11 +1859,13 @@ function missionPanel() {
       <div class="field"><label for="pl_date">Date de la visite convenue avec le client</label><div class="btnrow"><input class="inp" id="pl_date" type="date" value="${esc(m.date_prevue || '')}" style="flex:1;min-width:160px"><button class="ghost" data-act="planifier">Enregistrer la date</button></div></div>
       <div id="plOut"></div>
       ${dv.demande_commentaire ? `<div class="aide"><b>Consignes</b><br>${nl(dv.demande_commentaire)}</div>` : ''}
+      ${T().docs ? docsPanelHTML() : ''}
       ${V.statut === 'Complément demandé' ? '<div class="warnline">GESTRAC t\'a demandé un complément : regarde l\'e-mail reçu, complète la visite, puis envoie-la à nouveau.</div>' : ''}
       <span class="admin-note">Remplis la trame sur place. Tout est enregistré au fur et à mesure. À la fin, appuie sur « Envoyer la visite à GESTRAC ».</span></div>
       ${V.statut === 'En cours' ? '<div class="aide commence">✅ Visite commencée : remplis la trame ci-dessous.</div>' : V.statut !== 'Complément demandé' && !VERROU.includes(V.statut) ? '<div class="commencer"><button class="primary big" data-act="commencer">▶ Commencer la visite</button><span class="admin-note">Appuie ici une fois sur place, au début de la visite.</span></div>' : ''}`;
   }
   const m = V.mission || {}, R = REFD, dv = S().values, tel = dv.tel || m.tel_client || '';
+  if (T().docs) setTimeout(chargerDocs, 0);
   if (SANS_P.includes(V.statut)) setTimeout(majDispoMission, 0);
   if (!R) { chargerRef().then(() => { if (vue === 'visite' && mode === 'saisie' && $('missionBox')) $('missionBox').outerHTML = missionPanel(); }).catch(() => {}); }
   const prestas = [['moi', 'Moi (je fais la visite)'], ['', 'À attribuer plus tard'], ...((R && R.prestataires) || []).filter(p => p.actif !== 'non' || p.id === m.prestataire_id).map(p => [p.id, p.nom])];
@@ -1726,7 +1884,9 @@ function missionPanel() {
     ${infoRelance(m)}
     ${m.prestataire_id && (V.statut === 'Soumise' || FINIS.includes(V.statut)) ? `<div><button class="linkbtn" data-fiche-presta="${esc(m.prestataire_id)}">Noter ${esc(m.prestataire || 'le prestataire')} (facultatif)</button></div>` : ''}
     ${V.statut === 'Soumise' || FINIS.includes(V.statut) ? `<details><summary class="linkbtn">Demander un complément au prestataire</summary><div class="field"><textarea class="inp" id="ms_compl" placeholder="Ex. : il manque 2 photos de la façade arrière et la hauteur du pignon."></textarea><div><button class="ghost" data-act="complement">Envoyer la demande</button></div></div></details>` : ''}
+    ${T().docs ? docsPanelHTML() : ''}
     <div id="missionOut"></div>
+    ${changerTrameHTML(m)}
     <details id="histo"><summary class="linkbtn">Historique de la mission</summary><div id="histoBox"><span class="admin-note">Chargement…</span></div></details></div>`;
 }
 async function majMission(el) {
@@ -1822,7 +1982,7 @@ function renderRapport() {
   $('main').innerHTML = `
     <div class="intro"><strong>Aperçu du rapport</strong><span>Vérifie le rapport, puis génère le PDF : il est enregistré dans ton Drive, dans le dossier du client.</span></div>
     ${miss.length ? `<div class="panel ko"><h3>${miss.length} point${miss.length > 1 ? 's' : ''} à vérifier</h3><ul>${miss.slice(0, 8).map(m => `<li>${esc(m[1])}</li>`).join('')}${miss.length > 8 ? `<li>et ${miss.length - 8} autre(s)…</li>` : ''}</ul><span class="admin-note">Tu peux générer le PDF malgré tout (visite faite par toi, information non disponible…).</span></div>` : ''}
-    <div class="btnrow"><button class="primary" data-act="pdf">Générer le PDF dans le Drive</button>${V.statut === 'Rapport généré' ? '<button class="ghost" data-act="envoye">Marquer le rapport comme envoyé au client</button>' : V.statut === 'Rapport envoyé' ? '<span class="st st-ok">Rapport envoyé au client</span>' : ''}</div>
+    <div class="btnrow"><button class="primary" data-act="pdf">${T().docs ? 'Générer le PDF des documents signés' : 'Générer le PDF dans le Drive'}</button>${T().docs ? '<button class="ghost" data-act="dossierDrive">Ouvrir le dossier Drive (photos)</button>' : ''}${V.statut === 'Rapport généré' ? '<button class="ghost" data-act="envoye">Marquer le rapport comme envoyé au client</button>' : V.statut === 'Rapport envoyé' ? '<span class="st st-ok">Rapport envoyé au client</span>' : ''}</div>
     <div id="pdfOut"></div>
     <div class="sheet-wrap"><article class="sheet" aria-label="Rapport">${corps}</article></div>`;
   chargerPhotos();
@@ -1836,7 +1996,7 @@ async function genererPdf() {
     PDF = true;
     const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${PDF_CSS}</style></head><body>${rapportHTML()}</body></html>`;
     PDF = false;
-    const nom = `${v.client || 'Client'} - ${t.court} - GESTRAC`;
+    const nom = `${v.client || 'Client'} - ${t.docs ? 'Documents signés' : t.court} - GESTRAC`;
     const r = await api('genererPdf', { id: V.id, html, nomFichier: nom, classement: { client: (V.mission && V.mission.client) || v.donneur || v.client, chantier: v.adresse, type: t.court, date: dateFr(v.date).split('/').join('-') } });
     V.statut = 'Rapport généré'; liste = null;
     out.innerHTML = `<div class="panel okp"><h3>PDF enregistré dans ton Drive</h3><div class="btnrow"><a class="primary" href="${esc(r.url)}" target="_blank" rel="noopener">Ouvrir le PDF</a><a class="ghost" href="${esc(r.dossier)}" target="_blank" rel="noopener">Ouvrir le dossier</a></div><span class="admin-note">Les anciennes versions du PDF sont gardées dans le même dossier. Quand tu as envoyé le PDF à ton client, appuie sur « Marquer le rapport comme envoyé » : son suivi sera mis à jour.</span><div><button class="ghost" data-act="envoye">Marquer le rapport comme envoyé au client</button></div></div>`;
@@ -1858,19 +2018,31 @@ async function renderPortail(okMsg) {
       ${champ('dc_adresse', 'Adresse du chantier', '', { req: true, ph: 'N°, rue, code postal, ville' })}
       ${champ('dc_entreprise', "Entreprise qui réalise les travaux (au nom de laquelle le technicien se présente chez le client)", '')}
       <div class="field"><span class="lbl">Type de visite<span class="req">*</span></span><div class="chips">${types}</div></div>
+      <div class="field" id="dc_docs_f" ${(document.querySelector('[name="dc_trame"]:checked') || {}).value === 'admin' ? '' : 'hidden'}><span class="lbl">Documents à faire signer (PDF)</span>
+        <label class="dropzone" id="dc_drop"><b>Glissez vos PDF ici</b><span>ou appuyez pour choisir les fichiers (plusieurs à la fois possible)</span><input type="file" accept="application/pdf,.pdf" multiple data-dcdocs="1" id="dc_docs"></label>
+        <ul class="doclist" id="dc_docs_l"></ul></div>
       <div class="field"><label for="dc_comm">Commentaire<span class="req">*</span></label><textarea class="inp" id="dc_comm" placeholder="Précisez le type de visite (ex. : ITE avant travaux, façade arrière uniquement…) et toute remarque utile sur le client (accès, horaires, digicode…)."></textarea></div>
       <div id="dc_out"></div><button class="primary" data-act2="demander">Envoyer la demande</button>
     </div></section>
     <section class="sec"><h2><span>Mes demandes</span><span class="count">${portail.demandes.length}</span></h2><div class="sec-body">
-      ${portail.demandes.length ? portail.demandes.map(d => `<div class="carte ligne"><span class="l1"><b>${esc(d.client || '—')}</b><span class="st ${d.etat === 'Rapport généré' || d.etat === 'Rapport envoyé' ? 'st-ok' : d.etat === 'Visite en cours de vérification' || d.etat === 'Visite réalisée' ? 'st-new' : d.etat === 'Annulée' ? 'st-ko' : d.etat === 'Planifié' || d.etat === 'Planifiée' ? 'st-plan' : ''}">${esc(d.etat)}</span></span><span>${esc(nomTrame(d.trame))}</span>${(d.etat === 'Planifié' || d.etat === 'Planifiée') && d.date_prevue ? `<span class="date-visite">Visite prévue le <b>${dateFr(d.date_prevue)}</b></span>` : ''}<span class="admin-note">${esc(d.adresse)}</span></div>`).join('')
+      ${portail.demandes.length ? portail.demandes.map(d => `<div class="carte ligne"><span class="l1"><b>${esc(d.client || '—')}</b><span class="st ${d.etat === 'Rapport généré' || d.etat === 'Rapport envoyé' || d.etat === 'Documents transmis' ? 'st-ok' : d.etat === 'Visite en cours de vérification' || d.etat === 'Visite réalisée' ? 'st-new' : d.etat === 'Annulée' ? 'st-ko' : d.etat === 'Planifié' || d.etat === 'Planifiée' ? 'st-plan' : ''}">${esc(d.etat)}</span></span><span>${esc(nomTrame(d.trame))}</span>${(d.etat === 'Planifié' || d.etat === 'Planifiée') && d.date_prevue ? `<span class="date-visite">Visite prévue le <b>${dateFr(d.date_prevue)}</b></span>` : ''}<span class="admin-note">${esc(d.adresse)}</span></div>`).join('')
         : '<span class="admin-note">Vos demandes apparaîtront ici avec leur avancement : nouveau, planifié (avec la date de visite), visite en cours de vérification, rapport généré.</span>'}
     </div></section>`;
+  brancherDepot(); dessinerDcFichiers();
 }
 async function envoyerDemande(btn) {
   const d = { nom: valeur('dc_nom'), tel: valeur('dc_tel'), adresse: valeur('dc_adresse'), entreprise: valeur('dc_entreprise'), commentaire: valeur('dc_comm'), trame: (document.querySelector('[name="dc_trame"]:checked') || {}).value };
   if (!d.nom || !d.adresse || !d.commentaire) return message('dc_out', false, "Le nom du client, l'adresse et le commentaire sont obligatoires");
   btn.disabled = true; message('dc_out', true, 'Envoi de la demande…');
-  try { await apiC('demander', d); portail = null; await renderPortail(`La visite pour ${d.nom} a bien été transmise à GESTRAC. Vous pouvez suivre son avancement ci-dessous.`); window.scrollTo(0, 0); }
+  try {
+    const res = await apiC('demander', d);
+    let suite = '';
+    if (d.trame === 'admin' && dcFichiers.length && res && res.id) {
+      const r = await envoyerDocs(dcFichiers, (nom, data) => apiC('ajouterDocument', { id: res.id, nom, data }), 'dc_out');
+      suite = ` ${r.ok.length} document${r.ok.length > 1 ? 's' : ''} joint${r.ok.length > 1 ? 's' : ''}.` + (r.ko.length ? ` Non envoyés (à transmettre à GESTRAC par e-mail) : ${r.ko.join(', ')}.` : '');
+    }
+    dcFichiers = []; portail = null; await renderPortail(`La demande pour ${d.nom} a bien été transmise à GESTRAC.${suite} Vous pouvez suivre son avancement ci-dessous.`); window.scrollTo(0, 0);
+  }
   catch (e) { btn.disabled = false; message('dc_out', false, "La demande n'a pas pu être envoyée", esc(e.message)); }
 }
 
@@ -1941,11 +2113,12 @@ function onField(e) {
   save(); refresh();
 }
 main.addEventListener('input', onField);
-main.addEventListener('change', e => { if (e.target.type === 'file') return addPhotos(e.target); if ((e.target.type === 'radio' || e.target.tagName === 'SELECT') && !e.target.dataset.mission && !e.target.dataset.filtre) onField(e); });
+main.addEventListener('change', e => { if (e.target.type === 'file') return e.target.dataset.slot ? addPhotos(e.target) : undefined; if ((e.target.type === 'radio' || e.target.tagName === 'SELECT') && !e.target.dataset.mission && !e.target.dataset.filtre) onField(e); });
 main.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b || vue !== 'visite') return;
   const st = S(), a = b.dataset.act;
   if (a === 'pdf') return genererPdf();
+  if (a === 'dossierDrive') { const w = window.open('', '_blank'); try { const r = await api('dossier', { id: V.id }); if (w) w.location.href = r.url; else location.href = r.url; } catch (er) { if (w) w.close(); message('pdfOut', false, 'Dossier indisponible', esc(er.message)); } return; }
   if (a === 'envoye') { b.disabled = true; try { await api('marquerEnvoye', { id: V.id }); V.statut = 'Rapport envoyé'; liste = null; renderRapport(); } catch (er) { b.disabled = false; message('pdfOut', false, 'Action impossible', esc(er.message)); } return; }
   if (a === 'planifier') {
     const d = valeur('pl_date'); if (!d) return message('plOut', false, 'Choisis la date convenue avec le client');
@@ -1954,6 +2127,10 @@ main.addEventListener('click', async e => {
     catch (er) { b.disabled = false; message('plOut', false, 'Date non enregistrée', esc(er.message)); }
     return;
   }
+  if (a === 'changerTrame') return changerTrame(b);
+  if (a === 'docOuvrir') return ouvrirDoc(b.dataset.f, b);
+  if (a === 'docsTout') return toutTelecharger(b);
+  if (a === 'docSuppr') { b.disabled = true; try { await api('supprimerDocument', { id: V.id, fileId: b.dataset.f }); chargerDocs(); } catch (er) { b.disabled = false; message('docsOut', false, 'Action impossible', esc(er.message)); } return; }
   if (a === 'commencer') { b.disabled = true; try { const r = await call('commencer', {}); V.statut = r.statut; renderSaisie(); } catch (er) { b.disabled = false; alertePanel(er.message); } return; }
   if (a === 'copierTel') { const t = S().values.tel || (V.mission || {}).tel_client || ''; try { navigator.clipboard.writeText(t).then(() => message('missionOut', true, 'Numéro copié', esc(t)), () => message('missionOut', true, 'Numéro', esc(t))); } catch (er) { message('missionOut', true, 'Numéro', esc(t)); } return; }
   if (a === 'lienManuel') { b.disabled = true; try { await api('lienEnvoyeManuel', { id: V.id }); V.statut = 'Envoyée'; V.mission.lien_envoye_le = new Date().toISOString(); V.mission.relance_le = ''; liste = null; renderSaisie(); message('missionOut', true, 'Statut : Lien envoyé', 'La relance automatique part dans 24 h si aucune date n\'est renseignée (le prestataire doit avoir une adresse e-mail).'); } catch (er) { b.disabled = false; message('missionOut', false, 'Action impossible', esc(er.message)); } return; }
@@ -2011,7 +2188,8 @@ async function addPhotos(input) {
   input.value = '';
   for (const f of fichiers) {
     let p;
-    try { const [c, prise] = await Promise.all([compress(f), exifDate(f)]); p = { ...c, cap: label, prise, _up: true }; }
+    const hd = T().sections.some(sc => (sc.champs || []).some(ch => ch.id === slot && ch.hd));
+    try { const [c, prise] = await Promise.all([compress(f, hd), exifDate(f)]); p = { ...c, cap: label, prise, _up: true }; }
     catch (e) { continue; }
     P(slot).push(p); renderSaisie();
     try {
