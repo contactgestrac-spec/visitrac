@@ -283,6 +283,18 @@ ul.doclist { list-style: none; margin: 0; padding: 0; display: flex; flex-direct
 .dropzone span { color: var(--muted); font-size: 14px } .dropzone.survol { background: var(--surface) } .dropzone input { position: absolute; inset: 0; opacity: 0; cursor: pointer }
 .r-page { margin-top: 14px; text-align: center } .r-page img { background: #FFFFFF }
 #chgTrame .sous { margin-top: 8px }
+
+/* Lot 6 */
+.ctabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px }
+.ctab { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); padding: 8px 14px; border-radius: 10px; font-weight: 600; font-size: 15px; min-height: 42px }
+.ctab[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg) }
+.ctab-n { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: var(--warn); color: #FFFFFF; font-size: 13px; display: inline-grid; place-items: center }
+.trames .sortie { margin-left: auto; background: transparent; border-color: transparent; color: var(--muted); font-weight: 500 }
+.stats.stats4 { grid-template-columns: repeat(4, minmax(0, 1fr)) } @media (max-width: 640px) { .stats.stats4 { grid-template-columns: 1fr 1fr } }
+.stats > button { background: var(--surface); border: 1px solid var(--accent); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; text-align: left; font: inherit; color: var(--fg); cursor: pointer }
+.stats > button b { color: var(--accent) }
+.retard { color: var(--bad) }
+.codeacces { font-size: 24px; letter-spacing: .12em; color: var(--accent) }
 </style>
 </head><body>
 <header class="top">
@@ -314,6 +326,15 @@ window.addEventListener('error', function (e) {
   m.innerHTML = '<div style="background:#FCE9E7;color:#B42318;border:1px solid #B42318;border-radius:10px;padding:14px;font:15px Arial,sans-serif">'
     + '<b>VisiTrac n\'a pas pu démarrer.</b><br>Envoie une capture de ce message à Claude :<br><code style="word-break:break-all">'
     + String(e.message || e).replace(/</g, '&lt;') + (e.lineno ? ' (ligne ' + e.lineno + ')' : '') + '</code></div>';
+});
+/* Une erreur dans un écran ne doit jamais laisser « Chargement… » à l'infini */
+window.addEventListener('unhandledrejection', function (e) {
+  var m = document.getElementById('main'); if (!m) return;
+  var r = e.reason || {}, msg = String(r.message || r);
+  var d = document.createElement('div');
+  d.setAttribute('style', 'background:#FCE9E7;color:#B42318;border:1px solid #B42318;border-radius:10px;padding:14px;font:15px Arial,sans-serif;margin-bottom:12px');
+  d.innerHTML = '<b>Cet écran n\'a pas pu s\'afficher.</b><br>Recharge la page (Ctrl + F5). Si ça recommence, envoie une capture de ce message à Claude :<br><code style="word-break:break-all">' + msg.replace(/</g, '&lt;') + '</code>';
+  m.insertBefore(d, m.firstChild);
 });
 </script>
 <script>
@@ -707,7 +728,7 @@ function renderSaisie() {
   const t = T(), st = S();
   let h = `${missionPanel()}<div class="intro"><div class="intro-row"><strong>${esc(t.sous)}</strong></div>
     <span>Conseil : prends les photos avec l'appareil photo du téléphone, puis ajoute-les depuis la photothèque, pour en garder une copie.</span>
-    ${PRESTA ? '' : `<div class="btnrow"><button class="ghost" data-act="copy">Copier les données</button><button class="linkbtn" data-act="suppr">${pendingClear === 'suppr' ? 'Confirmer : supprimer cette visite ?' : 'Supprimer cette visite'}</button></div>`}
+    ${PRESTA ? '' : `<div class="btnrow"><button class="ghost" data-act="copy">Copier les données</button>${ROLE === 'planif' ? '' : `<button class="linkbtn" data-act="suppr">${pendingClear === 'suppr' ? 'Confirmer : supprimer cette visite ?' : 'Supprimer cette visite'}</button>`}</div>`}
     <div id="copyOut"></div></div>
     <div id="checkPanel"></div>`;
   for (const sec of t.sections) {
@@ -897,7 +918,8 @@ const call = (action, p) => PRESTA ? run('apiP', JETON, action, p || {}) : api(a
 const apiC = (action, p) => run('apiC', JETONC, action, p || {});
 
 /* ---------- État ---------- */
-let vue = CLE ? 'missions' : 'connexion', mode = 'saisie', V = null, liste = null, REFD = null, PDF = false, pendingClear = null;
+let ROLE = 'admin'; try { ROLE = localStorage.getItem('vt-role') || 'admin'; } catch (e) {}
+let vue = CLE ? (ROLE === 'planif' ? 'tableau' : 'missions') : 'connexion', mode = 'saisie', V = null, liste = null, REFD = null, PDF = false, pendingClear = null;
 let filtre = 'actives', recherche = '', ficheClient = null, fichePresta = null;
 const T = () => TRAMES.find(t => t.id === V.trame);
 const S = () => V.donnees;
@@ -992,7 +1014,7 @@ function renderConnexion(msg) {
   $('fConnexion').addEventListener('submit', async e => {
     e.preventDefault();
     CLE = $('cle').value.trim().toUpperCase();
-    try { await api('ping'); try { localStorage.setItem('vt-cle', CLE); } catch (er) {} vue = 'missions'; render(); }
+    try { const r = await api('ping'); ROLE = (r && r.role) || 'admin'; try { localStorage.setItem('vt-cle', CLE); localStorage.setItem('vt-role', ROLE); } catch (er) {} liste = null; REFD = null; vue = ROLE === 'planif' ? 'tableau' : 'missions'; render(); }
     catch (er) { CLE = ''; renderConnexion(er.message); }
   });
 }
@@ -1000,34 +1022,40 @@ function erreurAcces(e) { if (String(e.message).includes("Code d'accès")) { CLE
 
 async function renderMissions() {
   $('main').innerHTML = `<div class="intro-row"><strong class="h1">Missions</strong><button class="primary" data-nav="nouvelle">＋ Nouvelle mission</button></div>
+    <div class="ctabs" id="ctabs" role="group" aria-label="Clients"></div>
     <div id="bandeauRecrut"></div>
     <div class="chips" id="filtres"></div>
     <input class="inp" id="recherche" placeholder="Rechercher un client, une adresse, un prestataire…" value="${esc(recherche)}" autocomplete="off">
     <div id="liste">${liste ? '' : '<div class="admin-note">Chargement…</div>'}</div>`;
-  if (!liste) { try { liste = await api('lister'); } catch (e) { if (!erreurAcces(e)) $('liste').innerHTML = `<div class="warnline">Impossible de charger les missions : ${esc(e.message)}</div>`; return; } }
-  dessinerMissions();
+  if (liste) return dessinerMissions();
+  const c = lireCache();
+  if (c && c.liste) { liste = c.liste; REFD = REFD || c.ref; dessinerMissions(); if ($('liste')) $('liste').insertAdjacentHTML('beforebegin', '<span class="pill p-wait" id="majListe">Mise à jour…</span>'); }
+  try { await chargerTout(); } catch (e) { if ($('majListe')) $('majListe').remove(); if (!erreurAcces(e) && $('liste')) $('liste').insertAdjacentHTML('afterbegin', `<div class="warnline">Impossible de charger les missions : ${esc(e.message)}</div>`); return; }
+  if (vue === 'missions') { if ($('majListe')) $('majListe').remove(); dessinerMissions(); }
 }
 function dessinerMissions() {
   if (!$('liste')) return;
-  const n = s => liste.filter(v => v.statut === s).length;
-  const actives = liste.filter(v => !FINIS.includes(v.statut)).length;
-  const f = [['actives', `À traiter · ${actives}`], ...STATUTS.filter(s => n(s)).map(s => [s, `${lib(s)} · ${n(s)}`]), ['toutes', `Toutes · ${liste.length}`]];
+  if ($('ctabs')) $('ctabs').innerHTML = ongletsClientsHTML();
+  const tout = liste, base = ongletClient ? tout.filter(v => cleDonneur(v) === ongletClient) : tout;
+  const n = s => base.filter(v => v.statut === s).length;
+  const actives = base.filter(v => !FINIS.includes(v.statut)).length;
+  const f = [['actives', `À traiter · ${actives}`], ...STATUTS.filter(s => n(s)).map(s => [s, `${lib(s)} · ${n(s)}`]), ['toutes', `Toutes · ${base.length}`]];
   const sansP = n('À attribuer') + n('Recherche lancée');
   if ($('bandeauRecrut')) $('bandeauRecrut').innerHTML = sansP ? `<button class="panel ko bandeau" data-nav="recrutement"><b>${sansP} mission${sansP > 1 ? 's' : ''} sans prestataire</b><span>Voir les prestataires proposés et les secteurs à couvrir →</span></button>` : '';
   $('filtres').innerHTML = f.map(([k, l]) => `<label class="chip"><input type="radio" name="filtre" data-filtre="${esc(k)}" ${filtre === k ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('');
   const q = recherche.toLowerCase();
-  const vis = liste.filter(v => (filtre === 'toutes' || (filtre === 'actives' ? !FINIS.includes(v.statut) : v.statut === filtre))
+  const vis = base.filter(v => (filtre === 'toutes' || (filtre === 'actives' ? !FINIS.includes(v.statut) : v.statut === filtre))
     && (!q || [v.client, v.adresse, v.prestataire, nomTrame(v.trame), lib(v.statut), v.tel].join(' ').toLowerCase().includes(q)));
   $('liste').innerHTML = vis.length ? vis.map(v => `<button class="carte ligne" data-open="${esc(v.id)}"><span class="l1"><b>${esc(v.client || 'Client sans nom')}</b><span class="st ${stCls(v.statut)}">${esc(lib(v.statut))}</span></span><span>${esc(nomTrame(v.trame))}${v.date_prevue ? ' · prévue le ' + dateFr(v.date_prevue) : v.date ? ' · ' + dateFr(v.date) : ''}${v.prestataire ? ' · ' + esc(v.prestataire) : ''}</span><span class="admin-note">${esc(v.adresse || '')}${v.tel ? ' · 📞 ' + esc(v.tel) : ''}</span>${SANS_P.includes(v.statut) ? `<span data-dispo="${esc(v.id)}"></span>` : ''}</button>`).join('')
-    : `<div class="vide"><b>${liste.length ? 'Aucune mission ne correspond' : 'Aucune mission pour l\'instant'}</b><span>${liste.length ? 'Change le filtre ou la recherche.' : 'Appuie sur « Nouvelle mission » pour en créer une.'}</span></div>`;
+    : `<div class="vide"><b>${base.length ? 'Aucune mission ne correspond' : 'Aucune mission pour l\'instant'}</b><span>${base.length ? 'Change le filtre ou la recherche.' : 'Appuie sur « Nouvelle mission » pour en créer une.'}</span></div>`;
   majDispoListe();
 }
 
 async function renderNouvelle() {
   $('main').innerHTML = '<div class="admin-note">Chargement…</div>';
   let R; try { R = await chargerRef(); } catch (e) { if (!erreurAcces(e)) message('main', false, 'Chargement impossible', esc(e.message)); return; }
-  const clients = [['', '— Aucun (client particulier direct) —'], ...R.clients.map(c => [c.id, c.raison_sociale]), ['+', '＋ Nouveau client…']];
-  const prestas = [['moi', 'Moi (je fais la visite)'], ...R.prestataires.filter(p => p.actif !== 'non').map(p => [p.id, p.nom + (p.societe ? ' — ' + p.societe : '')]), ['', 'À attribuer plus tard'], ['+', '＋ Nouveau prestataire…']];
+  const clients = [['', '— Aucun (client particulier direct) —'], ...R.clients.map(c => [c.id, c.raison_sociale]), ...(ROLE === 'planif' ? [] : [['+', '＋ Nouveau client…']])];
+  const prestas = [...(ROLE === 'planif' ? [] : [['moi', 'Moi (je fais la visite)']]), ...R.prestataires.filter(p => p.actif !== 'non').map(p => [p.id, p.nom + (p.societe ? ' — ' + p.societe : '')]), ['', 'À attribuer plus tard'], ['+', '＋ Nouveau prestataire…']];
   $('main').innerHTML = `<div class="intro-row"><strong class="h1">Nouvelle mission</strong><button class="linkbtn" data-nav="missions">Annuler</button></div>
     <section class="sec"><h2><span>Type de visite</span></h2><div class="sec-body"><div class="chips">${TRAMES.map((t, i) => `<label class="chip"><input type="radio" name="nm_trame" value="${t.id}" ${i === 0 ? 'checked' : ''}><span>${esc(t.court)}</span></label>`).join('')}</div></div></section>
     <section class="sec"><h2><span>Client (donneur d'ordre)</span></h2><div class="sec-body">
@@ -1167,7 +1195,9 @@ let RECRUT = null, GEO = {}, prestaVue = 'liste', prestaFiltre = 'actifs', prest
 const params = () => {
   const p = (RECRUT && RECRUT.params) || {}, d = PARAMS_DEF;
   const m = {}; for (const k of Object.keys(d.modeles)) m[k] = Object.assign({}, d.modeles[k], (p.modeles || {})[k] || {});
-  return Object.assign({}, d, p, { poids: Object.assign({}, d.poids, p.poids || {}), modeles: m, questions: p.questions || d.questions });
+  const r = Object.assign({}, d, p, { poids: Object.assign({}, d.poids, p.poids || {}), modeles: m, questions: p.questions || d.questions });
+  if (ROLE === 'planif') { r.cible = r.confort = r.max = null; r.poids = Object.assign({}, r.poids, { tarif: 0 }); }   // pas de budgets pour la planification
+  return r;
 };
 async function chargerRecrut(force) { if (!RECRUT || force) RECRUT = await api('recrutement'); return RECRUT; }
 
@@ -1202,7 +1232,8 @@ function noter(x, P) {
   const w = P.poids, tot = Object.values(w).reduce((a, b) => a + (num(b) || 0), 0) || 1, motifs = [];
   let st, horsBudget = false, alerte = '';
   const t = x.tarif;
-  if (t == null) { st = 0.5; motifs.push('tarif inconnu'); }
+  if (t == null) { st = 0.5; if (ROLE !== 'planif') motifs.push('tarif inconnu'); }
+  else if (P.max == null) { st = 0.5; motifs.push(`${fmt(t, 0)} €`); }
   else {
     if (t < 30) alerte = 'Tarif anormalement bas : à vérifier';
     st = t <= P.cible ? 1 : t <= P.confort ? 1 - 0.4 * (t - P.cible) / Math.max(1, P.confort - P.cible) : t <= P.max ? 0.6 - 0.4 * (t - P.confort) / Math.max(1, P.max - P.confort) : 0;
@@ -1293,7 +1324,8 @@ async function dessinerCarte(prestas, missions) {
 }
 const aComp = (p, c) => !String(p.competences || '').trim() || String(p.competences).split(',').includes(c);
 const compTxt = c => String(c || '').split(',').filter(Boolean).map(k => (COMPETENCES.find(x => x[0] === k) || [k, k])[1]).join(' · ') || 'Compétences non renseignées';
-const tarifTxt = p => { const a = num(p.tarif_min), b = num(p.tarif_max); return a == null && b == null ? 'Tarif inconnu' : a != null && b != null && a !== b ? `${fmt(a, 0)} à ${fmt(b, 0)} € HT` : `${fmt(a ?? b, 0)} € HT`; };
+const tarifTxt = p => ROLE === 'planif' ? '' : tarifTxt0(p);
+const tarifTxt0 = p => { const a = num(p.tarif_min), b = num(p.tarif_max); return a == null && b == null ? 'Tarif inconnu' : a != null && b != null && a !== b ? `${fmt(a, 0)} à ${fmt(b, 0)} € HT` : `${fmt(a ?? b, 0)} € HT`; };
 const badgeP = s => `<span class="st" style="background:${COUL_P[s || ''] || COUL_P['']};color:#FFFFFF">${esc(s || 'À classer')}</span>`;
 
 /* ---------- Écran Prestataires ---------- */
@@ -1357,13 +1389,13 @@ function renderFichePresta(R) {
     <section class="sec"><h2><span>Fiche prestataire</span>${p.id ? badgeP(p.statut) : ''}</h2><div class="sec-body">
       <div class="grid2">${champ('fp_nom', 'Nom', p.nom, { req: true })}${champ('fp_soc', 'Société', p.societe)}</div>
       <div class="grid2">${champ('fp_tel', 'Téléphone', p.tel, { type: 'tel' })}${champ('fp_email', 'E-mail (pour recevoir les missions)', p.email, { type: 'email' })}</div>
-      <div class="field"><span class="lbl">Statut</span><div class="chips">${STATUTS_P.map(s => `<label class="chip"><input type="radio" name="fp_statut" value="${esc(s)}" ${p.statut === s ? 'checked' : ''}><span>${esc(s)}</span></label>`).join('')}</div>
-        <span class="hint">« Indisponible », « À éviter » et « Réserve » ne sont plus proposés dans les missions (ils restent dans la base).</span></div>
+      ${ROLE === 'planif' ? `<div class="field"><span class="lbl">Statut</span><div>${p.id ? badgeP(p.statut) : badgeP('Nouveau')}</div><span class="hint">Le statut est géré par GESTRAC.</span></div>` : `<div class="field"><span class="lbl">Statut</span><div class="chips">${STATUTS_P.map(s => `<label class="chip"><input type="radio" name="fp_statut" value="${esc(s)}" ${p.statut === s ? 'checked' : ''}><span>${esc(s)}</span></label>`).join('')}</div>
+        <span class="hint">« Indisponible », « À éviter » et « Réserve » ne sont plus proposés dans les missions (ils restent dans la base).</span></div>`}
       <div class="field"><span class="lbl">Compétences</span><div class="chips">${COMPETENCES.map(([k, l]) => `<label class="chip"><input type="checkbox" name="fp_comp" value="${k}" ${comps.includes(k) ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div></div>
       ${champ('fp_ville', 'Ville de départ (adresse, ville ou code postal)', p.ville, { ph: 'Ex. : 93110 Rosny-sous-Bois' })}
       ${p.id && p.ville ? `<span class="hint">${posP(p) ? '📍 Placé sur la carte.' : '⚠️ Ville introuvable : précise-la (ex. code postal + ville).'}</span>` : ''}
       <div class="grid2">${champ('fp_rayon', 'Rayon d\'intervention (km)', p.rayon_km, { type: 'number' })}${champ('fp_dep', 'Ou départements couverts', p.departements, { ph: 'Ex. : 16, 17, 79' })}</div>
-      <div class="grid2">${champ('fp_tmin', 'Tarif habituel min (€ HT)', p.tarif_min, { type: 'number' })}${champ('fp_tmax', 'Tarif habituel max (€ HT)', p.tarif_max, { type: 'number' })}</div>
+      ${ROLE === 'planif' ? '' : `<div class="grid2">${champ('fp_tmin', 'Tarif habituel min (€ HT)', p.tarif_min, { type: 'number' })}${champ('fp_tmax', 'Tarif habituel max (€ HT)', p.tarif_max, { type: 'number' })}</div>`}
       <div class="field"><span class="lbl">Auto-entrepreneur</span><div class="chips">${[['oui', 'Oui'], ['non', 'Non'], ['', 'Je ne sais pas']].map(([v, l]) => `<label class="chip"><input type="radio" name="fp_ae" value="${v}" ${(p.auto_entrepreneur || '') === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div></div>
       ${champ('fp_notes', 'Commentaires internes', p.notes, { area: true })}
       <div id="fp_out"></div><button class="primary" data-act2="sauverPresta" data-id="${esc(p.id || '')}">Enregistrer</button></div></section>
@@ -1414,7 +1446,7 @@ async function renderRecrutement() {
       <span class="admin-note">Avant de créer une mission, ou pour voir qui tu as dans un secteur.</span>
       <div class="btnrow"><input class="inp" id="rl_adr" placeholder="Adresse, ville ou code postal" style="flex:1;min-width:200px" value="${esc(rechLibre ? rechLibre.adr : '')}"><select class="inp" id="rl_comp" style="width:auto">${optionsHTML([['', 'Toutes compétences'], ...COMPETENCES], rechLibre ? rechLibre.comp : '')}</select><button class="ghost" data-act2="rechercheLibre">Chercher</button></div>
       <div id="rl_out"></div></div></section>
-    <details class="sec reglages"><summary><h2><span>Réglages du recrutement</span></h2></summary><div class="sec-body" id="reglages"></div></details>`;
+    ${ROLE === 'planif' ? '' : '<details class="sec reglages"><summary><h2><span>Réglages du recrutement</span></h2></summary><div class="sec-body" id="reglages"></div></details>'}`;
   dessinerReglages();
   try { await geocoder(ms.map(m => m.adresse)); } catch (e) { $('groupes').innerHTML = `<div class="warnline">Localisation impossible : ${esc(e.message)}</div>`; return; }
   dessinerGroupes();
@@ -1847,6 +1879,115 @@ async function changerTrame(b) {
   } catch (e) { b.disabled = false; message('missionOut', false, 'Changement impossible', esc(e.message)); }
 }
 
+/* ---------- Lot 6 : rôles, cache, onglets clients, tableau de bord, réglages ---------- */
+const PLANIF_ = () => ROLE === 'planif';
+const CACHE_K = () => 'vt-cache-' + ROLE;
+function lireCache() { try { return JSON.parse(localStorage.getItem(CACHE_K()) || 'null'); } catch (e) { return null; } }
+function ecrireCache() { try { localStorage.setItem(CACHE_K(), JSON.stringify({ liste, ref: REFD })); } catch (e) {} }
+/* Charge missions + référentiel en un seul appel (repli sur l'ancien appel si le serveur n'est pas encore à jour) */
+async function chargerTout() {
+  try { const r = await api('tout'); liste = r.liste; REFD = r.ref; }
+  catch (e) { if (!/Action inconnue/.test(e.message)) throw e; liste = await api('lister'); }
+  ecrireCache(); return liste;
+}
+function deconnexion() {
+  try { Object.keys(localStorage).filter(k => /^vt-(cle|role|cache-)/.test(k)).forEach(k => localStorage.removeItem(k)); } catch (e) {}
+  CLE = ''; ROLE = 'admin'; liste = null; REFD = null; RECRUT = null; V = null; vue = 'connexion'; render(); window.scrollTo(0, 0);
+}
+const cleDonneur = v => v.donneur || 'Particuliers';
+let ongletClient = '';
+function ongletsClientsHTML() {
+  const noms = [...new Set(liste.map(cleDonneur))].sort((a, b) => a === 'Particuliers' ? 1 : b === 'Particuliers' ? -1 : a.localeCompare(b, 'fr'));
+  if (ongletClient && !noms.includes(ongletClient)) ongletClient = '';
+  const nb = k => liste.filter(v => v.statut === 'À attribuer' && (!k || cleDonneur(v) === k)).length;
+  return [['', 'Tous'], ...noms.map(k => [k, k])].map(([k, l]) => { const n = nb(k);
+    return `<button class="ctab" data-act2="ongletClient" data-k="${esc(k)}" aria-pressed="${ongletClient === k}">${esc(l)}${n ? `<span class="ctab-n" title="Missions à planifier">${n}</span>` : ''}</button>`; }).join('');
+}
+
+/* ---------- Tableau de bord ---------- */
+let tbMois = '';
+const moisDe = d => String(d || '').slice(0, 7);
+async function renderTableau() {
+  $('main').innerHTML = '<div class="admin-note">Chargement…</div>';
+  if (!liste) { const c = lireCache(); if (c && c.liste) { liste = c.liste; REFD = REFD || c.ref; } }
+  if (liste) dessinerTableau(true);
+  try { await chargerTout(); } catch (e) { if (!erreurAcces(e) && !liste) message('main', false, 'Chargement impossible', esc(e.message)); return; }
+  if (vue === 'tableau') dessinerTableau(false);
+}
+function dessinerTableau(provisoire) {
+  const auj = today(), moisCourant = auj.slice(0, 7);
+  if (!tbMois) tbMois = moisCourant;
+  const RAPPORT = ['Rapport généré', 'Rapport envoyé'], RECUES = ['Soumise', 'Complément demandé', ...RAPPORT];
+  const aPlanifier = liste.filter(v => v.statut === 'À attribuer');
+  const planifiees = liste.filter(v => v.date_prevue && !RECUES.includes(v.statut)).sort((a, b) => a.date_prevue.localeCompare(b.date_prevue));
+  const retard = planifiees.filter(v => v.date_prevue < auj);
+  const aVenir = planifiees.filter(v => v.date_prevue >= auj);
+  const moisDispo = [...new Set([moisCourant, ...liste.filter(v => v.rapport_le && RAPPORT.includes(v.statut)).map(v => moisDe(v.rapport_le))])].sort().reverse();
+  const rapports = liste.filter(v => RAPPORT.includes(v.statut) && moisDe(v.rapport_le) === tbMois).sort((a, b) => String(a.rapport_le).localeCompare(String(b.rapport_le)));
+  const ligne = (v, d) => `<button class="carte ligne" data-open="${esc(v.id)}"><span class="l1"><b>${esc(v.client || 'Client sans nom')}</b><span class="st ${stCls(v.statut)}">${esc(lib(v.statut))}</span></span><span>${d}${esc(nomTrame(v.trame))}${v.prestataire ? ' · ' + esc(v.prestataire) : ''} · ${esc(cleDonneur(v))}</span><span class="admin-note">${esc(v.adresse || '')}</span></button>`;
+  $('main').innerHTML = `<div class="intro-row"><strong class="h1">Tableau de bord</strong>${provisoire ? '<span class="pill p-wait">Mise à jour…</span>' : ''}</div>
+    <div class="stats stats4"><button data-nav="missions" data-filtre-auto="À attribuer"><b class="num">${aPlanifier.length}</b><span>à planifier</span></button><div><b class="num">${aVenir.length}</b><span>planifiée${aVenir.length > 1 ? 's' : ''} à venir</span></div><div class="${retard.length ? 's-non' : ''}"><b class="num">${retard.length}</b><span>date passée, visite non reçue</span></div><div class="s-oui"><b class="num">${rapports.length}</b><span>rapport${rapports.length > 1 ? 's' : ''} généré${rapports.length > 1 ? 's' : ''} · ${esc(moisFr(tbMois))}</span></div></div>
+    ${retard.length ? `<section class="sec"><h2><span>À vérifier : date passée, visite non reçue</span><span class="count">${retard.length}</span></h2><div class="sec-body"><span class="admin-note">Appelle le prestataire pour savoir si la visite a eu lieu.</span>${retard.map(v => ligne(v, `<b class="retard">prévue le ${dateFr(v.date_prevue)}</b> · `)).join('')}</div></section>` : ''}
+    <section class="sec"><h2><span>Planning des visites</span><span class="count">${aVenir.length}</span></h2><div class="sec-body">${aVenir.length ? aVenir.map(v => ligne(v, `<b>${dateFr(v.date_prevue)}</b> · `)).join('') : '<span class="admin-note">Aucune visite planifiée à venir.</span>'}</div></section>
+    <section class="sec"><h2><span>Rapports générés</span><span class="count">${rapports.length}</span></h2><div class="sec-body">
+      <div class="btnrow"><select class="inp" id="tb_mois" style="width:auto">${optionsHTML(moisDispo.map(m => [m, moisFr(m).replace(/^./, c => c.toUpperCase())]), tbMois)}</select>${rapports.length ? '<button class="ghost" data-act2="tbCopier">Copier la liste</button><button class="ghost" data-act2="tbCsv">Télécharger (Excel)</button>' : ''}</div><div id="tb_msg"></div>
+      ${rapports.length ? rapports.map(v => ligne(v, `<b>${dateFr(String(v.rapport_le).slice(0, 10))}</b> · `)).join('') : '<span class="admin-note">Aucun rapport généré sur ce mois.</span>'}</div></section>`;
+  $('tb_mois').onchange = () => { tbMois = $('tb_mois').value; dessinerTableau(false); };
+}
+function lignesTb() {
+  return liste.filter(v => ['Rapport généré', 'Rapport envoyé'].includes(v.statut) && moisDe(v.rapport_le) === tbMois).sort((a, b) => String(a.rapport_le).localeCompare(String(b.rapport_le)))
+    .map(v => [dateFr(String(v.rapport_le).slice(0, 10)), dateFr(v.date_prevue || v.date || ''), v.client || '', v.adresse || '', nomTrame(v.trame), cleDonneur(v), v.prestataire || '']);
+}
+const ENTETES_TB = ['Rapport généré le', 'Date de visite', 'Client visité', 'Adresse', 'Type de visite', "Donneur d'ordre", 'Prestataire'];
+function tbCopier() {
+  const txt = [ENTETES_TB, ...lignesTb()].map(l => l.map(x => String(x).replace(/[\t\n]/g, ' ')).join('\t')).join('\n');
+  try { navigator.clipboard.writeText(txt).then(() => message('tb_msg', true, 'Liste copiée', 'Colle-la dans Excel ou ta facture.'), () => message('tb_msg', false, 'Copie impossible', 'Utilise « Télécharger (Excel) ».')); } catch (e) { message('tb_msg', false, 'Copie impossible', 'Utilise « Télécharger (Excel) ».'); }
+}
+function tbCsv() {
+  const csv = '\ufeff' + [ENTETES_TB, ...lignesTb()].map(l => l.map(x => '"' + String(x).replace(/"/g, '""') + '"').join(';')).join('\r\n');
+  telecharger(`Rapports generes ${tbMois}.csv`, new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+}
+
+/* ---------- Réglages (GESTRAC uniquement) ---------- */
+async function renderReglagesAdmin(data) {
+  if (!data) { $('main').innerHTML = '<div class="admin-note">Chargement…</div>'; try { data = await api('reglages'); } catch (e) { if (!erreurAcces(e)) message('main', false, 'Chargement impossible', esc(e.message)); return; } }
+  const pl = data.planif, sv = data.sauvegardes;
+  $('main').innerHTML = `<div class="intro-row"><strong class="h1">Réglages</strong></div>
+    <section class="sec"><h2><span>Accès Planification</span>${pl.code ? '<span class="st st-ok">Ouvert</span>' : '<span class="st">Fermé</span>'}</h2><div class="sec-body">
+      <span class="admin-note">Un code à part pour ta planificatrice. Elle voit : tableau de bord, missions, recrutement, prestataires (sans les tarifs). Elle ne voit pas : clients, facturation, réglages, tarifs et budgets. Elle ne peut pas supprimer de mission.</span>
+      ${pl.code ? `<div class="coord"><span class="admin-note">Son code d'accès</span><b class="num codeacces">${esc(pl.code)}</b><div class="btnrow"><button class="ghost" data-act2="copierCode" data-code="${esc(pl.code)}">Copier le code</button></div></div>` : ''}
+      ${champ('rp_email', 'Son adresse e-mail (elle reçoit les alertes, toi en copie)', pl.email, { type: 'email' })}
+      <div id="rp_out"></div>
+      <div class="btnrow"><button class="primary" data-act2="accesPlanif" data-code="${pl.code ? '' : 'nouveau'}">${pl.code ? 'Enregistrer l\'e-mail' : 'Créer son accès'}</button>${pl.code ? `<button class="ghost" data-act2="accesPlanif" data-code="nouveau">Changer son code</button><button class="linkbtn" data-act2="accesPlanif" data-code="couper">${pendingClear === 'couper-planif' ? 'Confirmer : couper son accès ?' : 'Couper son accès'}</button>` : ''}</div>
+    </div></section>
+    <section class="sec"><h2><span>Sauvegardes</span></h2><div class="sec-body">
+      <span class="admin-note">Tout est déjà dans ton Google Drive : le tableur « VisiTrac – Données » (toutes les missions et leurs réponses), et le dossier « GESTRAC VisiTrac » (photos, documents, PDF). En plus, une copie complète du tableur est faite <b>chaque nuit</b> dans « GESTRAC VisiTrac / Sauvegardes » (les 30 dernières sont gardées).</span>
+      <div class="aide">${sv.derniere ? `Dernière sauvegarde : <b>${esc(sv.derniere.nom.replace('VisiTrac – Sauvegarde ', ''))}</b> · ${sv.nombre} copie${sv.nombre > 1 ? 's' : ''} gardée${sv.nombre > 1 ? 's' : ''}` : 'Aucune sauvegarde pour l\'instant : la première sera faite cette nuit, ou maintenant avec le bouton.'}</div>
+      <div id="sv_out"></div>
+      <div class="btnrow"><button class="primary" data-act2="sauvegarder">Sauvegarder maintenant</button><a class="ghost" href="${esc(sv.dossier)}" target="_blank" rel="noopener">Ouvrir le dossier des sauvegardes</a>${data.tableur ? `<a class="linkbtn" href="${esc(data.tableur)}" target="_blank" rel="noopener">Ouvrir le tableur</a>` : ''}</div>
+    </div></section>`;
+}
+async function accesPlanif(b) {
+  if (b.dataset.code === 'couper' && pendingClear !== 'couper-planif') { pendingClear = 'couper-planif'; b.textContent = 'Confirmer : couper son accès ?'; return; }
+  pendingClear = null; b.disabled = true;
+  try { const d = await api('majAccesPlanif', { email: valeur('rp_email'), code: b.dataset.code || undefined }); await renderReglagesAdmin(d);
+    message('rp_out', true, b.dataset.code === 'couper' ? 'Accès coupé' : b.dataset.code === 'nouveau' ? 'Nouveau code créé' : 'Enregistré', b.dataset.code === 'nouveau' ? 'Donne-lui ce code : il remplace l\'ancien, qui ne fonctionne plus.' : ''); }
+  catch (e) { b.disabled = false; message('rp_out', false, 'Action impossible', esc(e.message)); }
+}
+async function sauvegarder(b) {
+  b.disabled = true; message('sv_out', true, 'Sauvegarde en cours…', '');
+  try { const r = await api('sauvegarder'); const d = await api('reglages'); await renderReglagesAdmin(d); message('sv_out', true, 'Sauvegarde faite', esc(r.nom)); }
+  catch (e) { b.disabled = false; message('sv_out', false, 'Sauvegarde impossible', esc(e.message)); }
+}
+async function telechargerPdf(b) {
+  b.disabled = true;
+  try { const r = await api('lirePdf', { id: V.id }); telecharger(r.nom, dataVersBlob(r.data)); } catch (e) { message('pdfOut', false, 'Téléchargement impossible', esc(e.message)); }
+  b.disabled = false;
+}
+Object.assign(ACTIONS_RECRUT, {
+  ongletClient: b => { ongletClient = b.dataset.k; dessinerMissions(); }, deconnexion, tbCopier, tbCsv, accesPlanif, sauvegarder,
+  copierCode: b => { try { navigator.clipboard.writeText(b.dataset.code).then(() => toast('Code copié.'), () => toast('Copie impossible : recopie le code à la main.', true)); } catch (e) { toast('Copie impossible : recopie le code à la main.', true); } } });
+
 /* ---------- Mission : panneau en tête de la saisie ---------- */
 function missionPanel() {
   if (PRESTA && T().docs) setTimeout(chargerDocs, 0);
@@ -1982,7 +2123,7 @@ function renderRapport() {
   $('main').innerHTML = `
     <div class="intro"><strong>Aperçu du rapport</strong><span>Vérifie le rapport, puis génère le PDF : il est enregistré dans ton Drive, dans le dossier du client.</span></div>
     ${miss.length ? `<div class="panel ko"><h3>${miss.length} point${miss.length > 1 ? 's' : ''} à vérifier</h3><ul>${miss.slice(0, 8).map(m => `<li>${esc(m[1])}</li>`).join('')}${miss.length > 8 ? `<li>et ${miss.length - 8} autre(s)…</li>` : ''}</ul><span class="admin-note">Tu peux générer le PDF malgré tout (visite faite par toi, information non disponible…).</span></div>` : ''}
-    <div class="btnrow"><button class="primary" data-act="pdf">${T().docs ? 'Générer le PDF des documents signés' : 'Générer le PDF dans le Drive'}</button>${T().docs ? '<button class="ghost" data-act="dossierDrive">Ouvrir le dossier Drive (photos)</button>' : ''}${V.statut === 'Rapport généré' ? '<button class="ghost" data-act="envoye">Marquer le rapport comme envoyé au client</button>' : V.statut === 'Rapport envoyé' ? '<span class="st st-ok">Rapport envoyé au client</span>' : ''}</div>
+    <div class="btnrow"><button class="primary" data-act="pdf">${T().docs ? 'Générer le PDF des documents signés' : 'Générer le PDF dans le Drive'}</button>${T().docs && ROLE !== 'planif' ? '<button class="ghost" data-act="dossierDrive">Ouvrir le dossier Drive (photos)</button>' : ''}${['Rapport généré', 'Rapport envoyé'].includes(V.statut) ? '<button class="ghost" data-act="telechargerPdf">Télécharger le PDF</button>' : ''}${V.statut === 'Rapport généré' ? '<button class="ghost" data-act="envoye">Marquer le rapport comme envoyé au client</button>' : V.statut === 'Rapport envoyé' ? '<span class="st st-ok">Rapport envoyé au client</span>' : ''}</div>
     <div id="pdfOut"></div>
     <div class="sheet-wrap"><article class="sheet" aria-label="Rapport">${corps}</article></div>`;
   chargerPhotos();
@@ -1999,7 +2140,7 @@ async function genererPdf() {
     const nom = `${v.client || 'Client'} - ${t.docs ? 'Documents signés' : t.court} - GESTRAC`;
     const r = await api('genererPdf', { id: V.id, html, nomFichier: nom, classement: { client: (V.mission && V.mission.client) || v.donneur || v.client, chantier: v.adresse, type: t.court, date: dateFr(v.date).split('/').join('-') } });
     V.statut = 'Rapport généré'; liste = null;
-    out.innerHTML = `<div class="panel okp"><h3>PDF enregistré dans ton Drive</h3><div class="btnrow"><a class="primary" href="${esc(r.url)}" target="_blank" rel="noopener">Ouvrir le PDF</a><a class="ghost" href="${esc(r.dossier)}" target="_blank" rel="noopener">Ouvrir le dossier</a></div><span class="admin-note">Les anciennes versions du PDF sont gardées dans le même dossier. Quand tu as envoyé le PDF à ton client, appuie sur « Marquer le rapport comme envoyé » : son suivi sera mis à jour.</span><div><button class="ghost" data-act="envoye">Marquer le rapport comme envoyé au client</button></div></div>`;
+    out.innerHTML = `<div class="panel okp"><h3>PDF enregistré dans le Drive</h3><div class="btnrow"><button class="primary" data-act="telechargerPdf">Télécharger le PDF</button>${ROLE === 'planif' ? '' : `<a class="ghost" href="${esc(r.url)}" target="_blank" rel="noopener">Ouvrir le PDF</a><a class="ghost" href="${esc(r.dossier)}" target="_blank" rel="noopener">Ouvrir le dossier</a>`}</div><span class="admin-note">Les anciennes versions du PDF sont gardées dans le même dossier. Quand tu as envoyé le PDF à ton client, appuie sur « Marquer le rapport comme envoyé » : son suivi sera mis à jour.</span><div><button class="ghost" data-act="envoye">Marquer le rapport comme envoyé au client</button></div></div>`;
   } catch (e) { PDF = false; out.innerHTML = `<div class="panel ko"><h3>Le PDF n'a pas pu être généré</h3><span>${esc(e.message)}</span></div>`; }
 }
 
@@ -2047,13 +2188,14 @@ async function envoyerDemande(btn) {
 }
 
 /* ---------- Navigation ---------- */
-const ONGLETS = [['missions', 'Missions'], ['recrutement', 'Recrutement'], ['prestataires', 'Prestataires'], ['clients', 'Clients'], ['facturation', 'Facturation']];
+const ONGLETS_ADMIN = [['missions', 'Missions'], ['tableau', 'Tableau de bord'], ['recrutement', 'Recrutement'], ['prestataires', 'Prestataires'], ['clients', 'Clients'], ['facturation', 'Facturation'], ['reglages', 'Réglages']];
+const ONGLETS_PLANIF = [['tableau', 'Tableau de bord'], ['missions', 'Missions'], ['recrutement', 'Recrutement'], ['prestataires', 'Prestataires']];
 function renderNav() {
   const enVisite = vue === 'visite', vb = $('visitbar'), og = $('onglets');
   vb.hidden = !enVisite;
   if (enVisite) vb.innerHTML = PRESTA ? `<b class="vt-nom">${esc(T().court)}</b>` : `<button class="ghost" data-nav="missions">← Missions</button><b class="vt-nom">${esc(T().court)}</b>`;
   og.hidden = PRESTA || CLIENT || enVisite || vue === 'connexion';
-  if (!og.hidden) og.innerHTML = ONGLETS.map(([k, l]) => `<button data-nav="${k}" aria-pressed="${vue === k || (vue === 'nouvelle' && k === 'missions')}">${l}</button>`).join('');
+  if (!og.hidden) og.innerHTML = (ROLE === 'planif' ? ONGLETS_PLANIF : ONGLETS_ADMIN).map(([k, l]) => `<button data-nav="${k}" aria-pressed="${vue === k || (vue === 'nouvelle' && k === 'missions')}">${l}</button>`).join('') + '<button class="sortie" data-act2="deconnexion">Se déconnecter</button>';
   $('modes').hidden = !enVisite || PRESTA;
   $('etat').hidden = !enVisite;
   $('mSaisie').setAttribute('aria-pressed', mode === 'saisie');
@@ -2063,6 +2205,7 @@ function renderNav() {
   $('btnSend').textContent = PRESTA ? 'Envoyer la visite à GESTRAC' : 'Vérifier la visite';
 }
 function render() {
+  if (ROLE === 'planif' && ['clients', 'facturation', 'reglages'].includes(vue)) vue = 'tableau';
   renderNav();
   if (vue === 'portail') return renderPortail();
   if (vue === 'connexion') return renderConnexion();
@@ -2071,6 +2214,8 @@ function render() {
   if (vue === 'clients') return renderClients();
   if (vue === 'prestataires') return renderPrestataires();
   if (vue === 'recrutement') return renderRecrutement();
+  if (vue === 'tableau') return renderTableau();
+  if (vue === 'reglages') return renderReglagesAdmin();
   if (vue === 'facturation') return renderFacturation();
   if (!V) return;
   if (PRESTA && VERROU.includes(V.statut)) return renderVerrouille();
@@ -2086,6 +2231,7 @@ document.body.addEventListener('click', async e => {
   if (b.dataset.ficheClient !== undefined) { ficheClient = b.dataset.ficheClient || null; vue = 'clients'; render(); return window.scrollTo(0, 0); }
   if (b.dataset.fichePresta !== undefined) { if (b.tagName === 'A') e.preventDefault(); if (vue === 'visite') { await flush(); V = null; liste = null; } fichePresta = b.dataset.fichePresta || null; vue = 'prestataires'; render(); return window.scrollTo(0, 0); }
   const n = b.dataset.nav;
+  if (b.dataset.filtreAuto) filtre = b.dataset.filtreAuto;
   if (vue === 'visite') await flush();
   if (n === 'clients') ficheClient = null;
   if (n === 'prestataires') fichePresta = null;
@@ -2118,6 +2264,7 @@ main.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b || vue !== 'visite') return;
   const st = S(), a = b.dataset.act;
   if (a === 'pdf') return genererPdf();
+  if (a === 'telechargerPdf') return telechargerPdf(b);
   if (a === 'dossierDrive') { const w = window.open('', '_blank'); try { const r = await api('dossier', { id: V.id }); if (w) w.location.href = r.url; else location.href = r.url; } catch (er) { if (w) w.close(); message('pdfOut', false, 'Dossier indisponible', esc(er.message)); } return; }
   if (a === 'envoye') { b.disabled = true; try { await api('marquerEnvoye', { id: V.id }); V.statut = 'Rapport envoyé'; liste = null; renderRapport(); } catch (er) { b.disabled = false; message('pdfOut', false, 'Action impossible', esc(er.message)); } return; }
   if (a === 'planifier') {
